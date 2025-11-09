@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Ruleta - Filosofía Contemporánea</title>
+  <style>
+    :root{--bg:#ffffff;--card:#f7f7f7;--text:#111;--accent:#222}
+    html,body{height:100%;margin:0;font-family:Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial; background:var(--bg); color:var(--text)}
+    .wrap{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding:24px}
+    header{max-width:900px;width:100%;text-align:center;margin-bottom:10px}
+    h1{margin:8px 0;font-size:20px;font-weight:600}
+    p.lead{margin:0;color:#666}
+
+    .board{display:flex;gap:28px;align-items:center;justify-content:center;flex-wrap:wrap;margin-top:18px}
+    .wheel-wrap{position:relative;width:320px;height:320px}
+    canvas#wheel{width:100%;height:100%;border-radius:50%;box-shadow:0 8px 24px rgba(0,0,0,0.08)}
+
+    .pointer{position:absolute;left:50%;top:2%;transform:translateX(-50%);width:0;height:0;border-left:12px solid transparent;border-right:12px solid transparent;border-bottom:18px solid var(--accent)}
+
+    .controls{display:flex;flex-direction:column;gap:10px;align-items:center}
+    button#spin{background:#111;color:#fff;border:none;padding:12px 20px;border-radius:10px;font-weight:600;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,0.08)}
+    button#spin:active{transform:translateY(1px)}
+
+    .result-card{width:360px;max-width:100%;background:var(--card);padding:14px;border-radius:12px;box-shadow:0 6px 18px rgba(0,0,0,0.04)}
+    .number-display{font-size:48px;font-weight:700;text-align:center}
+    .question{margin-top:12px}
+    .opts{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+    .opt{padding:12px;border-radius:10px;border:1px solid #ddd;cursor:pointer}
+    .opt.disabled{pointer-events:none;opacity:0.65}
+
+    .footer{margin-top:18px;color:#666;font-size:13px}
+
+    /* feedback */
+    .feedback{margin-top:12px;padding:12px;border-radius:10px;text-align:center;font-weight:700}
+    .correct{background:#e6fff0;border:1px solid #38b000;color:#006a2e}
+    .wrong{background:#fff0f0;border:1px solid #d12b2b;color:#b30000}
+
+    /* confetti pieces */
+    .confetti{position:fixed;left:0;top:0;pointer-events:none;z-index:9999}
+
+    @media (max-width:720px){.board{flex-direction:column}.wheel-wrap{width:280px;height:280px}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Ruleta — Filosofía Contemporánea</h1>
+      <p class="lead">Girá la ruleta, respondé la pregunta que toque. Si acertás: Llevate tu premio!.</p>
+    </header>
+
+    <main class="board">
+      <div class="wheel-wrap">
+        <div class="pointer" aria-hidden></div>
+        <canvas id="wheel" width="600" height="600" role="img" aria-label="Ruleta de 1 a 10"></canvas>
+      </div>
+
+      <div class="controls">
+        <button id="spin">Girar la ruleta</button>
+
+        <div class="result-card" id="resultCard">
+          <div class="number-display" id="numberDisplay">—</div>
+          <div class="question" id="questionArea" style="display:none">
+            <div id="qText" style="font-weight:700"></div>
+            <div class="opts" id="opts"></div>
+            <div id="feedback" style="display:none" class="feedback"></div>
+          </div>
+        </div>
+
+        <div class="footer">Podes volver a girar cuantas veces quieras!.</div>
+      </div>
+    </main>
+
+    <div id="confettiRoot" class="confetti"></div>
+  </div>
+
+<script>
+// Preguntas y respuestas (basadas en lo que enviaste)
+const questions = [
+  {q: '¿Desde qué época se desarrolla la filosofía contemporánea?', opts:['Desde el siglo XVII','Desde fines del siglo XIX hasta la actualidad','Desde el siglo XV'], correct:1},
+  {q: '¿En qué se enfoca la filosofía contemporánea?', opts:['En los dioses y la religión','En los mitos y las leyendas','En problemas sociales y políticos'], correct:2},
+  {q: '¿Qué hecho histórico influyó fuertemente en esta etapa?', opts:['La Revolución Francesa','Las guerras mundiales','La conquista de América'], correct:1},
+  {q: '¿Qué caracteriza a la filosofía contemporánea?', opts:['Cree en verdades absolutas','Defiende la razón como única fuente de conocimiento','Cuestiona los sistemas tradicionales y promueve la libertad de pensamiento'], correct:2},
+  {q: '¿Qué filósofo dijo que “la existencia precede a la esencia”?', opts:['Jean-Paul Sartre','Darío Sztajnszrajber','Immanuel Kant'], correct:1},
+  {q: '¿Qué significa para Sartre que el ser humano está “condenado a ser libre”?', opts:['Que no tiene control sobre su vida','Que debe asumir la responsabilidad de sus actos','Que está preso por sus decisiones'], correct:1},
+  {q: '¿Qué propuso Nietzsche tras “la muerte de Dios”?', opts:['Volver a la religión','Crear nuevos valores propios','Abandonar la filosofía'], correct:1},
+  {q: '¿Cómo se llama el ideal humano en Nietzsche?', opts:['El sabio','El superhombre (Übermensch)','El alma pura'], correct:1},
+  {q: '¿Qué frase representa mejor a Darío Sztajnszrajber?', opts:['“La existencia precede a la esencia.”','“Quien tiene un porqué para vivir puede soportar casi cualquier cómo.”','“Hacer filosofía es colocarse en un lugar de extrañamiento frente a lo obvio.”'], correct:2},
+  {q: 'Según la filosofía contemporánea, ¿qué se valora como base del conocimiento?', opts:['La fe','La subjetividad y la vivencia personal','La tradición'], correct:1}
+];
+
+const segments = [1,2,3,4,5,6,7,8,9,10];
+const canvas = document.getElementById('wheel');
+const ctx = canvas.getContext('2d');
+const cx = canvas.width/2; const cy = canvas.height/2; const radius = Math.min(cx,cy)-8;
+const colors = ['#f0f4f8','#ffffff'];
+
+function drawWheel(){
+  const seg = segments.length;
+  const angle = 2*Math.PI/seg;
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  for(let i=0;i<seg;i++){
+    const start = i*angle - Math.PI/2;
+    ctx.beginPath();
+    ctx.moveTo(cx,cy);
+    ctx.arc(cx,cy,radius,start,start+angle);
+    ctx.closePath();
+    ctx.fillStyle = i%2===0?colors[0]:colors[1];
+    ctx.fill();
+    ctx.strokeStyle = '#ddd'; ctx.lineWidth=1; ctx.stroke();
+
+    // número
+    ctx.save();
+    ctx.translate(cx,cy);
+    ctx.rotate(start + angle/2);
+    ctx.textAlign='center';
+    ctx.fillStyle='#111';
+    ctx.font='28px Inter, Arial';
+    ctx.fillText(segments[i], radius*0.65, 8);
+    ctx.restore();
+  }
+  // center
+  ctx.beginPath(); ctx.arc(cx,cy,36,0,Math.PI*2); ctx.fillStyle='#111'; ctx.fill();
+  ctx.beginPath(); ctx.arc(cx,cy,28,0,Math.PI*2); ctx.fillStyle='#fff'; ctx.fill();
+}
+
+drawWheel();
+
+let spinning = false;
+let currentRotation = 0;
+const spinBtn = document.getElementById('spin');
+const numberDisplay = document.getElementById('numberDisplay');
+const questionArea = document.getElementById('questionArea');
+const qText = document.getElementById('qText');
+const optsDiv = document.getElementById('opts');
+const feedbackDiv = document.getElementById('feedback');
+
+spinBtn.addEventListener('click', ()=>{
+  if(spinning) return;
+  resetUI();
+  spinning = true;
+  // random extra rotations + final offset
+  const extra = Math.floor(Math.random()*360) + 360*3 + Math.random()*360;
+  const target = currentRotation + extra;
+  const duration = 3000 + Math.random()*1500; // ms
+  animateSpin(currentRotation, target, duration, ()=>{
+    currentRotation = target % 360;
+    const selected = calcSelectedIndex(currentRotation);
+    showNumber(segments[selected]);
+    setTimeout(()=> showQuestionForIndex(segments[selected]-1), 600);
+    spinning = false;
+  });
+});
+
+function animateSpin(from, to, duration, cb){
+  const start = performance.now();
+  function step(now){
+    const t = Math.min((now-start)/duration,1);
+    // ease out cubic
+    const ease = 1 - Math.pow(1-t,3);
+    const rot = from + (to-from)*ease;
+    canvas.style.transform = `rotate(${rot}deg)`;
+    if(t<1) requestAnimationFrame(step); else cb();
+  }
+  requestAnimationFrame(step);
+}
+
+function calcSelectedIndex(rotation){
+  const segAngle = 360/segments.length;
+  const normalized = (360 - (rotation % 360) + segAngle/2) % 360;
+  const index = Math.floor(normalized / segAngle);
+  return index;
+}
+
+function showNumber(num){
+  numberDisplay.textContent = num;
+}
+
+function showQuestionForIndex(idx){
+  const q = questions[idx];
+  if(!q) return;
+  questionArea.style.display='block';
+  qText.textContent = `Pregunta ${idx+1}: ${q.q}`;
+  optsDiv.innerHTML=''; feedbackDiv.style.display='none';
+  q.opts.forEach((opt,i)=>{
+    const b = document.createElement('button');
+    b.className='opt'; b.innerHTML = String.fromCharCode(65+i)+') '+opt;
+    b.addEventListener('click', ()=> selectOption(b,i,q.correct));
+    optsDiv.appendChild(b);
+  });
+}
+
+function selectOption(btn,choice,correct){
+  // disable others
+  Array.from(optsDiv.children).forEach(c=>c.classList.add('disabled'));
+  if(choice===correct){
+    feedbackDiv.className='feedback correct';
+    feedbackDiv.textContent = '✅ Correcto!';
+    feedbackDiv.style.display='block';
+    confettiBurst();
+    flashBackground('#e6fff0');
+  } else {
+    feedbackDiv.className='feedback wrong';
+    feedbackDiv.innerHTML = '❌ Incorrecto — la respuesta correcta aparece en verde al final.';
+    feedbackDiv.style.display='block';
+    showCorrectAnswer(correct);
+    sadFaces();
+    flashBackground('#fff0f0');
+  }
+}
+
+function showCorrectAnswer(correct){
+  const child = optsDiv.children[correct];
+  if(child){ child.style.borderColor='#2aa84f'; child.style.background='#e6fff0'; }
+}
+
+function resetUI(){
+  numberDisplay.textContent='—';
+  questionArea.style.display='none';
+  optsDiv.innerHTML='';
+  feedbackDiv.style.display='none';
+  document.body.style.background='';
+  clearConfetti();
+}
+
+function flashBackground(color){
+  const prev = document.body.style.background;
+  document.body.style.background = color;
+  setTimeout(()=>{ document.body.style.background = prev; }, 1200);
+}
+
+// Simple confetti generator (no libs)
+let confettiInterval;
+function confettiBurst(){
+  const root = document.getElementById('confettiRoot');
+  clearConfetti();
+  const total = 40;
+  for(let i=0;i<total;i++){
+    const el = document.createElement('div');
+    el.style.position='fixed'; el.style.zIndex=9999;
+    el.style.left = (50 + (Math.random()*60-30))+'%';
+    el.style.top = '-10px';
+    const w = 8+Math.random()*10; el.style.width = w+'px'; el.style.height = (6+Math.random()*6)+'px';
+    el.style.opacity = 0.95; el.style.borderRadius='2px';
+    const color = ['#4caf50','#34a853','#66bb6a','#a5d6a7'][Math.floor(Math.random()*4)];
+    el.style.background = color;
+    el.style.transform = `rotate(${Math.random()*360}deg)`;
+    el.style.transition = 'transform 2200ms linear, top 2200ms ease-in, left 2200ms ease-in';
+    root.appendChild(el);
+    // animate
+    setTimeout(()=>{
+      el.style.top = (60 + Math.random()*40)+'%';
+      el.style.left = (20 + Math.random()*60)+'%';
+      el.style.transform = `rotate(${Math.random()*720}deg) translateY(20px)`;
+      el.style.opacity = 1;
+    }, 20 + Math.random()*200);
+    // remove later
+    setTimeout(()=>{ if(el.parentNode) el.parentNode.removeChild(el); }, 3000 + Math.random()*1000);
+  }
+}
+function clearConfetti(){ const r=document.getElementById('confettiRoot'); r.innerHTML=''; }
+
+function sadFaces(){
+  const root = document.getElementById('confettiRoot');
+  clearConfetti();
+  const el = document.createElement('div');
+  el.style.position='fixed'; el.style.left='50%'; el.style.top='12%'; el.style.transform='translateX(-50%)'; el.style.zIndex=9999;
+  el.style.fontSize='40px'; el.style.opacity=0.95; el.textContent='😢';
+  root.appendChild(el);
+  setTimeout(()=>{ if(el.parentNode) el.parentNode.removeChild(el); },2000);
+}
+
+// accessibility: allow space to spin
+window.addEventListener('keydown', (e)=>{ if(e.code==='Space'){ e.preventDefault(); spinBtn.click(); } });
+
+</script>
+</body>
+</html>
